@@ -4,7 +4,7 @@ const fmt=(n,d=0)=>(n<0?'-':'')+'$'+Math.abs(n).toLocaleString('en-US',{minimumF
 const MN=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const iso=(d)=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 const sd=(s)=>{const [y,m,d]=s.split('-');return MN[+m-1]+' '+(+d)+(+y!==new Date().getFullYear()?', '+y:'')};
-let D=null, TAB=(location.hash.slice(1)||'home'), PERIOD='now';
+let D=null, TAB=(location.hash.slice(1)||'spending'), PERIOD='now';
 
 // Category names, debt names and matching rules come from the private data file (D.mh.cfg), never from this code.
 let C=null, NEEDS=[], WANTS=[], GROUPS=[];
@@ -20,25 +20,13 @@ const recAvg=()=>{const ms=lastTwo(),o=catTotals(ms);for(const k in o)o[k]/=ms.l
 function needs(){const a=recAvg(),p=D.mh.plan,d=(v,c)=>v==null?Math.round(Math.max(0,a[c]||0)/2/10)*10:v;
   return [d(p.nGro,NEEDS[0]),d(p.nGas,NEEDS[1]),d(p.nHea,NEEDS[2])]}
 const billsMonth=()=>D.bills.reduce((t,b)=>t+(+b.amount||0),0);
-const checkPay=()=>+D.settings.takeHomePerCheck||0;
-const free=()=>Math.round(checkPay())-Math.round(billsMonth()/2)-needs().reduce((a,b)=>a+b,0);
 const debt=(n)=>D.debts.find(d=>d.debt===n)||{balance:0};
-// Paydays are the 15th and the last day of the month. Starts with the one already received.
-function paydays(n){const t=new Date(),all=[];for(let k=-1;k<n;k++){const y=t.getFullYear(),m=t.getMonth()+k;all.push(iso(new Date(y,m,15)),iso(new Date(y,m+1,0)))}
-  const today=iso(t),i=all.filter(d=>d<=today).length-1;return all.slice(i,i+n+1)}
-// Payments Life Hub knows about that are not part of the regular bills (Afterpay, Cash App Borrow...).
-function oneTime(){const out=[];for(const d of D.debts){let left=+d.balance||0,when=d.nextPayment;const amt=+d.paymentAmount||0;
-  if(!when||!amt||!left||d.every==='monthly') continue;
-  const step=d.every==='weekly'?7:d.every==='2 weeks'?14:0;
-  for(let i=0;i<12&&left>0.01;i++){out.push([when,d.debt,Math.min(amt,left)]);left-=amt;if(!step)break;const x=new Date(when+'T12:00');x.setDate(x.getDate()+step);when=iso(x)}}
-  return out}
-
 // ---------- debt plan ----------
 const rate=(n)=>(+debt(n).apr||D.mh.apr[n]||0)/100;
 function simulate(extra,order){
   let tax=+debt(C.tax).balance||0, car=+debt(C.car).balance||0, fund=+D.mh.plan.saved||0, interest=0;
   const bill=(n)=>{const b=D.bills.find(b=>b.bill===n);return b?+b.amount:0};
-  const taxPay=bill(C.taxBill)/2, carPay=bill(C.car)/2, goal3=3*(billsMonth()+needs().reduce((a,b)=>a+b,0)*2);
+  const taxPay=bill(C.taxBill)/2, carPay=bill(C.carBill||C.car)/2, goal3=3*(billsMonth()+needs().reduce((a,b)=>a+b,0)*2);
   const r={done:{},bal:[tax+car]}, mark=(k,i)=>{if(r.done[k]===undefined)r.done[k]=i};
   if(tax<=0)r.done.tax=0; if(fund>=1000)r.done.f1=0; if(fund>=goal3)r.done.f3=0;
   for(let i=1;i<=480;i++){
@@ -65,40 +53,65 @@ const tile=(l,v,f)=>`<section class="card"><small>${l}</small><b>${v}</b><small>
 const field=(id,label,val)=>`<label>${label}<input type="number" inputmode="decimal" id="${id}" value="${val}"></label>`;
 const feedAt=()=>D.feed&&D.feed.at?D.feed.at.replace('T',' '):'never';
 
-function home(){
-  const days=paydays(6), start=days[0], end=days[1], f=free(), extra=+D.mh.plan.extra||0, nd=needs();
-  const inP=spend().filter(h=>h[0]>=start&&h[0]<end);
-  const sum=(cats)=>inP.filter(h=>cats.includes(h[4])).reduce((t,h)=>t-h[2],0);
-  const one=oneTime(), due=one.filter(o=>o[0]>start&&o[0]<=end), thisOne=Math.round(due.reduce((t,o)=>t+o[2],0));
-  const room=f-extra-thisOne, used=Math.round(sum(WANTS)), left=room-used;
-  const pay=Math.round(checkPay()), bills=Math.round(billsMonth()/2), needSum=nd.reduce((a,b)=>a+b,0);
-  const step=(label,value,hint,cls='')=>line(label+(hint?`<br><small>${hint}</small>`:''),value,cls);
-  const meter=(label,spent,budget)=>!budget&&!spent?'':`${line(label,spent>budget?fmt(spent-budget)+' over':fmt(budget-spent)+' left',spent>budget?'neg':'')}<div class="bar ${spent>budget?'over':''}"><i style="width:${budget>0?Math.min(100,Math.max(0,spent/budget*100)):100}%"></i></div><small>${fmt(spent)} spent of ${fmt(budget)} set aside</small>`;
-  // Checking and savings come from Life Hub (what it shows); cards and loans come from the bank feed.
-  const own=D.accounts.filter(a=>+a.balance).map(a=>line(esc(a.account)+`<br><small>as of ${sd(String(a.checkedAt).slice(0,10))}</small>`,fmt(+a.balance,2))).join('');
-  const owed=(D.feed&&D.feed.balances?D.feed.balances.accounts:[]).filter(a=>+a.balance<0)
-    .map(a=>line(esc(a.name)+`<br><small>${esc(a.org.name)}, as of ${sd(iso(new Date(a['balance-date']*1000)))}</small>`,fmt(-a.balance,2))).join('');
-  const rows=days.slice(1,6).map((d,i)=>{const o=one.filter(x=>x[0]>d&&x[0]<=days[i+2]),v=f-Math.round(o.reduce((t,x)=>t+x[2],0));
-    return line(sd(d)+' paycheck'+(o.length?`<br><small>also paying ${o.map(x=>esc(x[1])+' '+fmt(x[2],2)).join(', ')}</small>`:''),v<0?fmt(-v)+' short':fmt(v)+' free',v<0?'neg':'')}).join('');
-  const input=(id,label,hint,val)=>`<label><span>${label}</span><input type="number" inputmode="decimal" id="${id}" value="${val}"><small>${hint}</small></label>`;
-
-  return card(left<0?'You are over by':'You can still spend',`<p class="amount ${left<0?'neg':'green'}">${fmt(Math.abs(left))}</p><p>on extras (eating out, shopping, fun) until your next paycheck on <b>${sd(end)}</b>.</p>`)
-  +card('How that number is figured',
-    step(`Paycheck on ${sd(start)}`,fmt(pay),'Your take-home, from Life Hub')
-    +step('Bills','-'+fmt(bills),'Half of the month\'s bills')
-    +step('Needs','-'+fmt(needSum),'Set aside for groceries, gas and health')
-    +step('<b>Free after needs</b>','<b>'+fmt(f)+'</b>')
-    +(extra?step('Your goals','-'+fmt(extra),'Extra toward savings and debt'):'')
-    +(thisOne?step('One-time payments','-'+fmt(thisOne),due.map(o=>esc(o[1])).join(', ')):'')
-    +step('Already spent on extras','-'+fmt(used),`Since ${sd(start)}`)
-    +step(`<b>${left<0?'Over by':'Left to spend'}</b>`,`<b>${fmt(Math.abs(left))}</b>`,'',left<0?'neg':'green')
-    +`<small>Take-home is ${fmt(checkPay()*2)} a month (two paychecks).</small>`)
-  +card('Your needs this paycheck',`${meter('Groceries & household',Math.round(sum([NEEDS[0]])),nd[0])}${meter('Gas & charging',Math.round(sum([NEEDS[1]])),nd[1])}${meter('Health',Math.round(sum([NEEDS[2]])),nd[2])}
-    <details data-k="plan"><summary>Change the amounts</summary><div class="two">${input('nGro','Groceries','each paycheck',nd[0])}${input('nGas','Gas & charging','each paycheck',nd[1])}${input('nHea','Health','each paycheck',nd[2])}${input('extra','Goals','extra to savings and debt each paycheck',extra)}</div></details>`)
-  +card('Money you have',own)
-  +card('Cards and loans you owe',owed+`<small>Bank data read ${esc(feedAt())}. Tap Check bank at the top for a fresh pull.</small>`)
-  +card('Your next paychecks',`<small>What is left of each one after bills and needs, before goals and extras. "Short" means that paycheck does not cover what is due.</small>${rows}`)
-  +card('',`<details data-k="bills"><summary>Monthly bills: ${fmt(billsMonth(),2)}</summary>${D.bills.slice().sort((a,b)=>b.amount-a.amount).map(b=>line(esc(b.bill)+` <small>due day ${esc(b.dueDay)}</small>`,fmt(+b.amount,2))).join('')}<small>Change bills in Life Hub.</small></details>`);
+// ---------- bills (edited through Life Hub's own code, so Life Hub and its calendar stay in step) ----------
+let EDIT=null, BUSY=false, LHW=null;
+function lifeHub(action,data){
+  if(!LHW){
+    LHW=new Worker('../life-hub/worker.js');
+    LHW.postMessage({n:0,type:'init',cfg:{token:token(),owner:CFG_OWNER,dataRepo:DATA_REPO,shareRepo:'',calApi:CAL_API,calKey:get('lh_calk'),gemini:null}});
+  }
+  return new Promise((ok,fail)=>{
+    const n=Date.now(), stop=()=>{LHW.terminate();LHW=null};
+    LHW.onmessage=(e)=>{if(e.data.n!==n)return;e.data.ok?ok(e.data.data):fail(new Error(e.data.error))};
+    LHW.onerror=()=>{stop();fail(new Error('Could not reach Life Hub. Check your connection.'))};
+    LHW.postMessage({n,type:'run',item:{id:'mh-'+n,action,data,label:data.name}});
+  });
+}
+function bills(){
+  if(EDIT!==null) return billForm();
+  const list=D.bills.slice().sort((a,b)=>a.dueDay-b.dueDay);
+  return card('Bills each month',`<p class="amount">${fmt(billsMonth(),2)}</p><small>About ${fmt(billsMonth()/2,2)} from each paycheck.</small>`)
+  +card('By due date',`<small>Tap a bill to change it. Changes save to Life Hub too.</small>`
+    +list.map(b=>`<button class="row" data-bill="${esc(b.bill)}"><span>${esc(b.bill)}<br><small>Due day ${esc(b.dueDay)} · ${esc(b.paidWith)}${b.autopay===true?' · autopay':''}</small></span><span>${fmt(+b.amount,2)}</span></button>`).join('')
+    +`<button class="primary" id="addBill">Add a bill</button>`);
+}
+function billForm(){
+  const b=D.bills.find(x=>x.bill===EDIT)||{paidWith:'Bills card',autopay:false};
+  const inp=(id,label,val,type,extra='')=>`<label>${label}<input id="${id}" type="${type}" value="${esc(val??'')}" ${extra}></label>`;
+  const opt=(v,l,sel)=>`<option value="${v}" ${sel?'selected':''}>${l}</option>`;
+  return card(EDIT?'Change '+esc(EDIT):'Add a bill',
+    inp('bName','Name',b.bill,'text')+inp('bAmount','Amount each month ($)',b.amount,'number','inputmode="decimal" step="0.01"')+inp('bDay','Day of the month it is due',b.dueDay,'number','inputmode="numeric"')
+    +`<label>Paid with<select id="bPaid">${opt('Bills card','Bills card',b.paidWith!=='Direct')}${opt('Direct','Direct from the bank',b.paidWith==='Direct')}</select></label>`
+    +inp('bCat','Category',b.category,'text')
+    +`<label>Calendar reminder<select id="bRemind">${opt('',EDIT?'Leave as is':'Automatic (on unless autopay)',true)}${opt('true','On')}${opt('false','Off')}</select></label>`
+    +`<label class="check"><input id="bAuto" type="checkbox" ${b.autopay===true?'checked':''}> Autopay</label>`
+    +`<button class="primary" id="saveBill" ${BUSY?'disabled':''}>${BUSY?'Saving…':'Save'}</button><button class="secondary" id="cancelBill">Cancel</button>`
+    +(EDIT?'<button class="link danger" id="removeBill">Remove this bill</button>':''));
+}
+// Keep the debt plan pointed at a bill after it is renamed.
+function renamed(from,to){const c=D.mh.cfg;c.carBill=c.carBill||c.car;let hit=false;for(const k of ['taxBill','carBill'])if(c[k]===from){c[k]=to;hit=true}return hit}
+async function sendBill(action,data,done){
+  const fields=[...document.querySelectorAll('#main input,#main select,#main button')];
+  BUSY=true;fields.forEach(f=>f.disabled=true);
+  try{
+    const out=await lifeHub(action,data);
+    const moved=data.newName&&data.newName!==data.name, from=data.name;
+    BUSY=false;EDIT=null;
+    await load();
+    if(moved&&renamed(from,data.newName)){render();save()}
+    const notes=(out&&out.after)||[];toast(notes.length?done+' '+notes.join(' '):done);
+  }catch(e){BUSY=false;fields.forEach(f=>f.disabled=false);toast('Not saved: '+e.message)}
+}
+function saveBill(){
+  const v=(id)=>$('#'+id).value.trim(), name=v('bName'), amount=+v('bAmount'), dueDay=+v('bDay');
+  if(!name)return toast('Give the bill a name.');
+  if(!(amount>0))return toast('Enter the monthly amount.');
+  if(!(dueDay>=1&&dueDay<=31&&Number.isInteger(dueDay)))return toast('The due day is a number from 1 to 31.');
+  const d={name,amount,dueDay,paidWith:v('bPaid'),autopay:$('#bAuto').checked};
+  if(v('bCat'))d.category=v('bCat');
+  if(v('bRemind'))d.reminder=v('bRemind')==='true';
+  if(EDIT){d.name=EDIT;if(name!==EDIT)d.newName=name}
+  sendBill(EDIT?'changeBill':'addBill',d,EDIT?'Saved to Life Hub.':'Added to Life Hub.');
 }
 
 function chart(labels,series,opt={}){
@@ -147,7 +160,7 @@ function debts(){
 
   return card('What you owe',`<small>The % is the yearly interest rate. A higher % costs you more.</small>`+owed.map(d=>line(esc(d.debt)+(D.mh.apr[d.debt]?` <small>${D.mh.apr[d.debt]}%</small>`:''),fmt(+d.balance,2))).join('')+line('<b>Total</b>','<b>'+fmt(owed.reduce((s,d)=>s+ +d.balance,0),2)+'</b>')+`<small>Live from Life Hub. ${esc(C.oweNote)}</small>`)
   +card(`Plan to pay off ${T} and the car`,`<p>If you put extra money in every paycheck, this is what it does and when each step is finished.</p>
-    <label><span>Extra you put in each paycheck ($)</span><input type="number" inputmode="decimal" id="extra" value="${extra}"><small>On top of your normal payments: ${fmt(taxPay)} a month to ${T} and ${fmt(pays(C.car))} a month on the car. This is the same "goals" amount as on Home.</small></label>
+    <label><span>Extra you put in each paycheck ($)</span><input type="number" inputmode="decimal" id="extra" value="${extra}"><small>On top of your normal payments: ${fmt(taxPay)} a month to ${T} and ${fmt(pays(C.carBill||C.car))} a month on the car.</small></label>
     <small>What comes after ${T}?</small><div class="seg"><button data-o="car" class="${order==='car'?'on':''}">Car first</button><button data-o="fund" class="${order==='fund'?'on':''}">Savings first</button></div>
     <small>Your steps in order, and the month each one is done</small>${steps}`)
   +card('What the extra money gets you',line(`${T} and car both paid off with this plan`,date(free2(plan)),'green')+line('With normal payments only',date(free2(base)))+line('Interest you do not have to pay',fmt(Math.max(0,base.interest-plan.interest)),'green')
@@ -168,10 +181,10 @@ function savings(){
 }
 
 // ---------- shell ----------
-const SCREENS={home:['Home',home],spending:['Spending',spending],debt:['Debt',debts],savings:['Savings',savings]};
+const SCREENS={spending:['Spending',spending],bills:['Bills',bills],debt:['Debt',debts],savings:['Savings',savings]};
 function render(){
   const open=[...document.querySelectorAll('details[open]')].map(d=>d.dataset.k), y=scrollY;
-  if(!SCREENS[TAB])TAB='home';
+  if(!SCREENS[TAB])TAB='spending';
   $('#main').innerHTML=SCREENS[TAB][1]();
   for(const d of document.querySelectorAll('details')) if(open.includes(d.dataset.k)) d.open=true;
   $('#nav').hidden=$('#refresh').hidden=false;
@@ -185,7 +198,12 @@ function save(){dirty=true;clearTimeout(saveT);saveT=setTimeout(()=>{chain=chain
 
 document.addEventListener('click',async e=>{
   const b=e.target.closest('button');if(!b)return;
-  if(b.dataset.t){TAB=b.dataset.t;history.replaceState(null,'','#'+TAB);render();scrollTo(0,0)}
+  if(b.dataset.t){EDIT=null;TAB=b.dataset.t;history.replaceState(null,'','#'+TAB);render();scrollTo(0,0)}
+  else if(b.dataset.bill!==undefined){EDIT=b.dataset.bill;render();scrollTo(0,0)}
+  else if(b.id==='addBill'){EDIT='';render();scrollTo(0,0)}
+  else if(b.id==='cancelBill'){EDIT=null;render()}
+  else if(b.id==='saveBill')saveBill();
+  else if(b.id==='removeBill'){if(confirm('Remove '+EDIT+'? It is deleted from Life Hub too, with its calendar reminders.'))sendBill('removeBill',{name:EDIT},'Removed from Life Hub.')}
   else if(b.dataset.p){PERIOD=b.dataset.p;render()}
   else if(b.dataset.o){D.mh.plan.order=b.dataset.o;render();save()}
   else if(b.id==='addScore'){const tu=+$('#newTu').value,eq=+$('#newEq').value,ok=v=>v>=300&&v<=900;
@@ -202,7 +220,7 @@ function setup(msg){
 }
 async function load(){
   if(!token())return setup();
-  if(dirty)return;
+  if(dirty||EDIT!==null)return;
   try{
     D=await loadAll(); useCfg();
     const added=mergeFeed(D), tax=+debt(C.tax).balance||0, hist=D.mh.track.irs;
