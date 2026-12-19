@@ -26,3 +26,4 @@ nav{position:fixed;bottom:0;left:0;right:0;margin:auto;max-width:560px;display:g
 nav button{background:none;border:0;color:var(--muted);font-size:12px}nav button.on{color:var(--green);font-weight:700}
 #toast{position:fixed;left:16px;right:16px;bottom:90px;margin:auto;max-width:520px;background:#232A33;border:1px solid #3A4350;border-radius:12px;padding:12px}
 [hidden]{display:none!important}
+details>summary{font-weight:600}details .two{padding-top:8px}p b{color:var(--ink)}

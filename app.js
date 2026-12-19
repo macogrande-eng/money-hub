@@ -21,7 +21,7 @@ function needs(){const a=recAvg(),p=D.mh.plan,d=(v,c)=>v==null?Math.round(Math.m
   return [d(p.nGro,NEEDS[0]),d(p.nGas,NEEDS[1]),d(p.nHea,NEEDS[2])]}
 const billsMonth=()=>D.bills.reduce((t,b)=>t+(+b.amount||0),0);
 const checkPay=()=>+D.settings.takeHomePerCheck||0;
-const free=()=>checkPay()-billsMonth()/2-needs().reduce((a,b)=>a+b,0);
+const free=()=>Math.round(checkPay())-Math.round(billsMonth()/2)-needs().reduce((a,b)=>a+b,0);
 const debt=(n)=>D.debts.find(d=>d.debt===n)||{balance:0};
 // Paydays are the 15th and the last day of the month. Starts with the one already received.
 function paydays(n){const t=new Date(),all=[];for(let k=-1;k<n;k++){const y=t.getFullYear(),m=t.getMonth()+k;all.push(iso(new Date(y,m,15)),iso(new Date(y,m+1,0)))}
@@ -69,23 +69,36 @@ function home(){
   const days=paydays(6), start=days[0], end=days[1], f=free(), extra=+D.mh.plan.extra||0, nd=needs();
   const inP=spend().filter(h=>h[0]>=start&&h[0]<end);
   const sum=(cats)=>inP.filter(h=>cats.includes(h[4])).reduce((t,h)=>t-h[2],0);
-  const meter=(label,used,budget)=>!budget&&!used?'':`${line(label,fmt(used)+' of '+fmt(budget),used>budget?'neg':'')}<div class="bar ${used>budget?'over':''}"><i style="width:${budget>0?Math.min(100,Math.max(0,used/budget*100)):100}%"></i></div>`;
-  const one=oneTime(), thisOne=one.filter(o=>o[0]>start&&o[0]<=end).reduce((t,o)=>t+o[2],0);
-  const room=f-extra-thisOne, left=room-sum(WANTS);
+  const one=oneTime(), due=one.filter(o=>o[0]>start&&o[0]<=end), thisOne=Math.round(due.reduce((t,o)=>t+o[2],0));
+  const room=f-extra-thisOne, used=Math.round(sum(WANTS)), left=room-used;
+  const pay=Math.round(checkPay()), bills=Math.round(billsMonth()/2), needSum=nd.reduce((a,b)=>a+b,0);
+  const step=(label,value,hint,cls='')=>line(label+(hint?`<br><small>${hint}</small>`:''),value,cls);
+  const meter=(label,spent,budget)=>!budget&&!spent?'':`${line(label,spent>budget?fmt(spent-budget)+' over':fmt(budget-spent)+' left',spent>budget?'neg':'')}<div class="bar ${spent>budget?'over':''}"><i style="width:${budget>0?Math.min(100,Math.max(0,spent/budget*100)):100}%"></i></div><small>${fmt(spent)} spent of ${fmt(budget)} set aside</small>`;
   // Checking and savings come from Life Hub (what it shows); cards and loans come from the bank feed.
-  const own=D.accounts.filter(a=>+a.balance).map(a=>line(esc(a.account)+`<br><small>Life Hub, ${sd(String(a.checkedAt).slice(0,10))}</small>`,fmt(+a.balance,2)));
+  const own=D.accounts.filter(a=>+a.balance).map(a=>line(esc(a.account)+`<br><small>as of ${sd(String(a.checkedAt).slice(0,10))}</small>`,fmt(+a.balance,2))).join('');
   const owed=(D.feed&&D.feed.balances?D.feed.balances.accounts:[]).filter(a=>+a.balance<0)
-    .map(a=>line(esc(a.name)+`<br><small>${esc(a.org.name)}, ${sd(iso(new Date(a['balance-date']*1000)))}</small>`,fmt(+a.balance,2),'neg'));
-  const banks=own.concat(owed).join('');
-  const rows=days.slice(0,6).map((d,i)=>{const o=one.filter(x=>x[0]>d&&x[0]<=days[i+1]),v=f-o.reduce((t,x)=>t+x[2],0);
-    return line(sd(d)+(o.length?`<br><small>${o.map(x=>esc(x[1])+' '+fmt(x[2],2)).join(', ')}</small>`:''),fmt(v),v<0?'neg':'')}).join('');
-  return card('Left to spend this paycheck',`<p class="amount ${left<0?'neg':'green'}">${fmt(left)}</p><small>${sd(start)} paycheck, until ${sd(end)}. ${fmt(f)} free after needs${extra?', minus '+fmt(extra)+' to goals':''}${thisOne?', minus '+fmt(thisOne)+' one-time':''}.</small>
-    ${meter('Spending money used',sum(WANTS),Math.max(0,room))}${meter('Groceries & household',sum([NEEDS[0]]),nd[0])}${meter('Gas & charging',sum([NEEDS[1]]),nd[1])}${meter('Health',sum([NEEDS[2]]),nd[2])}`)
-  +`<div class="two">${tile('Take-home',fmt(checkPay()*2)+'/mo',fmt(checkPay())+' a check')}${tile('Free after needs',fmt(f)+'/check',fmt(f*2)+' a month')}</div>`
-  +card('Accounts and cards',banks+`<small>Bank data read ${esc(feedAt())}. Tap Check bank for a fresh pull. A minus sign is money owed.</small>`)
-  +card('Coming paychecks',`<small>Free money after bills, needs and one-time payments</small>${rows}`)
-  +card('Budget settings',`<div class="two">${field('nGro','Groceries per check',nd[0])}${field('nGas','Gas & charging per check',nd[1])}${field('nHea','Health per check',nd[2])}${field('extra','To goals per check',extra)}</div>`)
-  +card('Bills from Life Hub',D.bills.slice().sort((a,b)=>b.amount-a.amount).map(b=>line(esc(b.bill)+` <small>due ${esc(b.dueDay)}</small>`,fmt(+b.amount,2))).join('')+line('<b>Total a month</b>','<b>'+fmt(billsMonth(),2)+'</b>')+'<small>Change bills in Life Hub.</small>');
+    .map(a=>line(esc(a.name)+`<br><small>${esc(a.org.name)}, as of ${sd(iso(new Date(a['balance-date']*1000)))}</small>`,fmt(-a.balance,2))).join('');
+  const rows=days.slice(1,6).map((d,i)=>{const o=one.filter(x=>x[0]>d&&x[0]<=days[i+2]),v=f-Math.round(o.reduce((t,x)=>t+x[2],0));
+    return line(sd(d)+' paycheck'+(o.length?`<br><small>also paying ${o.map(x=>esc(x[1])+' '+fmt(x[2],2)).join(', ')}</small>`:''),v<0?fmt(-v)+' short':fmt(v)+' free',v<0?'neg':'')}).join('');
+  const input=(id,label,hint,val)=>`<label><span>${label}</span><input type="number" inputmode="decimal" id="${id}" value="${val}"><small>${hint}</small></label>`;
+
+  return card(left<0?'You are over by':'You can still spend',`<p class="amount ${left<0?'neg':'green'}">${fmt(Math.abs(left))}</p><p>on extras (eating out, shopping, fun) until your next paycheck on <b>${sd(end)}</b>.</p>`)
+  +card('How that number is figured',
+    step(`Paycheck on ${sd(start)}`,fmt(pay),'Your take-home, from Life Hub')
+    +step('Bills','-'+fmt(bills),'Half of the month\'s bills')
+    +step('Needs','-'+fmt(needSum),'Set aside for groceries, gas and health')
+    +step('<b>Free after needs</b>','<b>'+fmt(f)+'</b>')
+    +(extra?step('Your goals','-'+fmt(extra),'Extra toward savings and debt'):'')
+    +(thisOne?step('One-time payments','-'+fmt(thisOne),due.map(o=>esc(o[1])).join(', ')):'')
+    +step('Already spent on extras','-'+fmt(used),`Since ${sd(start)}`)
+    +step(`<b>${left<0?'Over by':'Left to spend'}</b>`,`<b>${fmt(Math.abs(left))}</b>`,'',left<0?'neg':'green')
+    +`<small>Take-home is ${fmt(checkPay()*2)} a month (two paychecks).</small>`)
+  +card('Your needs this paycheck',`${meter('Groceries & household',Math.round(sum([NEEDS[0]])),nd[0])}${meter('Gas & charging',Math.round(sum([NEEDS[1]])),nd[1])}${meter('Health',Math.round(sum([NEEDS[2]])),nd[2])}
+    <details data-k="plan"><summary>Change the amounts</summary><div class="two">${input('nGro','Groceries','each paycheck',nd[0])}${input('nGas','Gas & charging','each paycheck',nd[1])}${input('nHea','Health','each paycheck',nd[2])}${input('extra','Goals','extra to savings and debt each paycheck',extra)}</div></details>`)
+  +card('Money you have',own)
+  +card('Cards and loans you owe',owed+`<small>Bank data read ${esc(feedAt())}. Tap Check bank at the top for a fresh pull.</small>`)
+  +card('Your next paychecks',`<small>What is left of each one after bills and needs, before goals and extras. "Short" means that paycheck does not cover what is due.</small>${rows}`)
+  +card('',`<details data-k="bills"><summary>Monthly bills: ${fmt(billsMonth(),2)}</summary>${D.bills.slice().sort((a,b)=>b.amount-a.amount).map(b=>line(esc(b.bill)+` <small>due day ${esc(b.dueDay)}</small>`,fmt(+b.amount,2))).join('')}<small>Change bills in Life Hub.</small></details>`);
 }
 
 function chart(labels,series,opt={}){
@@ -94,7 +107,7 @@ function chart(labels,series,opt={}){
   const x=(i)=>L+(W-L)*(stacks.length?(i+.5)/n:i/Math.max(1,n-1)), y=(v)=>T+(H-T-B)*(1-v/mx);
   let s=`<svg width="${W}" height="${H}" role="img">`;
   for(let i=0;i<=3;i++){const v=mx*i/3;s+=`<line x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="#2E3640"/><text x="${L-6}" y="${y(v)+4}" text-anchor="end">${v>=1000?'$'+(v/1000).toFixed(1)+'k':'$'+Math.round(v)}</text>`}
-  const step=Math.ceil(n/6);labels.forEach((l,i)=>{if(i%step===0)s+=`<text x="${x(i)}" y="${H-5}" text-anchor="middle">${l}</text>`});
+  const step=Math.ceil(n/6);labels.forEach((l,i)=>{if(opt.all?l:i%step===0)s+=`<text x="${x(i)}" y="${H-5}" text-anchor="middle">${l}</text>`});
   const acc=labels.map(()=>0),bw=(W-L)/n*.62;
   for(const se of stacks) se.v.forEach((v,i)=>{if(v<=0)return;s+=`<rect x="${x(i)-bw/2}" y="${y(acc[i]+v)}" width="${bw}" height="${Math.max(0,y(acc[i])-y(acc[i]+v)-1)}" style="fill:${se.c}"><title>${labels[i]}: ${se.name} ${fmt(v)}</title></rect>`;acc[i]+=v});
   for(const se of series.filter(s=>!s.bar)) s+=`<polyline style="fill:none;stroke:${se.c};stroke-width:2" points="${se.v.map((v,i)=>x(i)+','+y(v)).join(' ')}"/>`;
@@ -119,17 +132,30 @@ function spending(){
 
 function debts(){
   const order=D.mh.plan.order, extra=+D.mh.plan.extra||0, base=simulate(0,order), plan=simulate(extra,order);
-  const owed=D.debts.filter(d=>+d.balance>0).sort((a,b)=>b.balance-a.balance);
+  const owed=D.debts.filter(d=>+d.balance>0).sort((a,b)=>b.balance-a.balance), T=esc(C.tax);
   const monthly=(a)=>a.filter((_,i)=>i%2===0), a=monthly(base.bal), b=monthly(plan.bal), n=Math.max(a.length,b.length), pad=(t)=>t.concat(Array(n-t.length).fill(0));
-  const t=new Date(), labels=Array.from({length:n},(_,i)=>"'"+String(new Date(t.getFullYear(),t.getMonth()+i,1).getFullYear()).slice(2));
-  const tax=+debt(C.tax).balance||0, first=D.mh.track.irs[0], diff=tax-first.balance, taxPay=+(D.bills.find(x=>x.bill===C.taxBill)||{amount:0}).amount;
+  const t=new Date(), labels=Array.from({length:n},(_,i)=>{const d=new Date(t.getFullYear(),t.getMonth()+i,1);return d.getMonth()?'':String(d.getFullYear())});
+  const tax=+debt(C.tax).balance||0, first=D.mh.track.irs[0], diff=tax-first.balance, pays=(n)=>+(D.bills.find(x=>x.bill===n)||{amount:0}).amount, taxPay=pays(C.taxBill);
   const taxRun=(x)=>{let b=tax,i=0,c=0;while(b>.01&&i<600){const it=b*rate(C.tax)/12;c+=it;b=Math.max(0,b+it-taxPay-x);i++}return[i,c]};
-  const opts=[0,100,200,300,500].map(x=>{const [i,c]=taxRun(x);return line(fmt(taxPay+x)+' a month<br><small>'+(x?fmt(x)+' extra':'plan payment')+'</small>','paid '+when(i*2)+'<br><small>'+fmt(c)+' interest</small>')}).join('');
-  return card('What you owe',owed.map(d=>line(esc(d.debt)+(D.mh.apr[d.debt]?` <small>${D.mh.apr[d.debt]}%</small>`:''),fmt(+d.balance,2))).join('')+line('<b>Total</b>','<b>'+fmt(owed.reduce((s,d)=>s+ +d.balance,0),2)+'</b>')+`<small>Live from Life Hub. ${esc(C.oweNote)}</small>`)
-  +card('Payoff plan',`<small>$1,000 starter fund, then ${esc(C.tax)}, then:</small><div class="seg"><button data-o="car" class="${order==='car'?'on':''}">Car loan first</button><button data-o="fund" class="${order==='fund'?'on':''}">3-month fund first</button></div>
-    ${line('$1,000 starter fund',when(plan.done.f1))}${line(esc(C.tax)+' paid off',when(plan.done.tax))}${line('Car paid off',when(plan.done.car))}${line('3-month fund',when(plan.done.f3))}${line('Interest saved vs minimums',fmt(Math.max(0,base.interest-plan.interest)),'green')}
-    ${field('extra','To goals per check',extra)}${chart(labels,[{name:'Minimums only',c:'var(--s2)',v:pad(a)},{name:'Your plan',c:'var(--s1)',v:pad(b)}])}`)
-  +card(esc(C.tax),`<p class="amount">${fmt(tax)}</p><small>${Math.abs(diff)<1?'No change':(diff>0?'Up ':'Down ')+fmt(Math.abs(diff))} since ${sd(first.date)}. Change the balance in Life Hub. Rate assumed about ${D.mh.apr[C.tax]}% a year.</small>${opts}`);
+  const opts=[0,100,200,300,500].map(x=>{const [i,c]=taxRun(x);return line('Pay '+fmt(taxPay+x)+' a month<br><small>'+(x?fmt(x)+' more than your plan':'your IRS plan payment')+'</small>','Done '+when(i*2)+'<br><small>costs '+fmt(c)+' in interest</small>')}).join('');
+  const date=(i)=>i===undefined?'needs extra':when(i);
+  const steps=[['Save $1,000 for emergencies','So a surprise does not go on a card',plan.done.f1],[`Pay off ${T}`,'',plan.done.tax],
+    order==='car'?['Pay off the car','',plan.done.car]:['Save 3 months of expenses',fmt(plan.goal3),plan.done.f3],
+    order==='car'?['Save 3 months of expenses',fmt(plan.goal3),plan.done.f3]:['Pay off the car','',plan.done.car]]
+    .map(([l,h,i],k)=>line(`<b>${k+1}.</b> ${l}`+(h?`<br><small>${h}</small>`:''),date(i))).join('');
+  const free2=(r)=>r.done.tax===undefined||r.done.car===undefined?undefined:Math.max(r.done.tax,r.done.car);
+
+  return card('What you owe',`<small>The % is the yearly interest rate. A higher % costs you more.</small>`+owed.map(d=>line(esc(d.debt)+(D.mh.apr[d.debt]?` <small>${D.mh.apr[d.debt]}%</small>`:''),fmt(+d.balance,2))).join('')+line('<b>Total</b>','<b>'+fmt(owed.reduce((s,d)=>s+ +d.balance,0),2)+'</b>')+`<small>Live from Life Hub. ${esc(C.oweNote)}</small>`)
+  +card(`Plan to pay off ${T} and the car`,`<p>If you put extra money in every paycheck, this is what it does and when each step is finished.</p>
+    <label><span>Extra you put in each paycheck ($)</span><input type="number" inputmode="decimal" id="extra" value="${extra}"><small>On top of your normal payments: ${fmt(taxPay)} a month to ${T} and ${fmt(pays(C.car))} a month on the car. This is the same "goals" amount as on Home.</small></label>
+    <small>What comes after ${T}?</small><div class="seg"><button data-o="car" class="${order==='car'?'on':''}">Car first</button><button data-o="fund" class="${order==='fund'?'on':''}">Savings first</button></div>
+    <small>Your steps in order, and the month each one is done</small>${steps}`)
+  +card('What the extra money gets you',line(`${T} and car both paid off with this plan`,date(free2(plan)),'green')+line('With normal payments only',date(free2(base)))+line('Interest you do not have to pay',fmt(Math.max(0,base.interest-plan.interest)),'green')
+    +`<p><b>How much you still owe</b></p><small>${T} plus the car, over time. The line reaching $0 means both are paid off. Lower is better.</small>`
+    +chart(labels,[{name:'Normal payments only',c:'var(--s2)',v:pad(a)},{name:'With your extra money',c:'var(--s1)',v:pad(b)}],{all:1})
+    +(extra?'':'<small>Enter an extra amount above to see the two lines split apart.</small>'))
+  +card(`Paying ${T} faster`,`<small>You owe ${T}</small><p class="amount">${fmt(tax)}</p><small>${Math.abs(diff)<1?'No change':(diff>0?'Up ':'Down ')+fmt(Math.abs(diff))} since ${sd(first.date)}. Change the balance in Life Hub.</small>
+    <p>Pick a monthly payment to compare. This looks at ${T} alone, so dates can differ from the plan above.</p>${opts}<small>Interest is what ${T} adds on top of what you owe, estimated at ${D.mh.apr[C.tax]}% a year.</small>`);
 }
 
 function savings(){
